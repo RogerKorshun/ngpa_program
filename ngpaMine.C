@@ -38,8 +38,13 @@ long long fillCross(double *cross_el, long long size, ValEnergy *cross_energy, V
 int main()
 {
 	// Open cross-section data for Sm151 and Nd150
-    FILE *file_crs1, *file_crs2;
+	FILE *list_file;
+	FILE *file_crs1, *file_crs2;
+	int numb_dat = (int)datOpenFile("list_data.dat", &list_file);
 	long long i = 0;
+	char string_dat[numb_dat][100];
+	while (fscanf(list_file, "%s ", string_dat[i]) == 1 && i++ < numb_dat);
+	fclose(list_file);
 
 	//Memory alloceted for neutron separation and calculate its 
 			i = 1;
@@ -51,6 +56,29 @@ int main()
 	printf("Nu_cnt %lld ", size_nu_sep);
 	printf("sep_nu[%lld] %e 1/cm3 %e eV\n", i, neutron_energy->volume[i], neutron_energy->energy[i]);
 
+	long long *size_elem_ar = (long long*) malloc(numb_dat*sizeof(long long));
+	double *El_cnstar = (double*) malloc(numb_dat*sizeof(double));
+	for(int nmb = 0; nmb < numb_dat; nmb++){
+		//Read file cross-section for element
+			i = 0;
+		FILE *file_crs;
+    	size_elem_ar[nmb] = datOpenFile(string_dat[nmb], &file_crs);
+		ValEnergy *cross_energy = initValEnergy(size_elem_ar[nmb]);
+		while (fscanf(file_crs, " %lf %lf", &cross_energy->energy[i], &cross_energy->volume[i]) == 2 && i++ < size_elem_ar[nmb]);
+    	printf("Nd[%d] %e bn %e eV\n", ERN, cross_energy->volume[ERN], cross_energy->energy[ERN]);
+		fclose(file_crs);
+
+		//Made cross-section ready to use for neutron separation
+		double *El_cross = (double *) malloc(size_nu_sep * sizeof(double));
+		printf("El_size %lld\n", fillCross(El_cross, size_nu_sep, cross_energy, neutron_energy));
+
+		//Calculate special constants for include thermal separation of neutrons
+			i = 0;
+		for(; i < size_nu_sep; i++) El_cnstar[nmb] += El_cross[i] * neutron_energy->volume[i];
+		printf("El_const %e\n", El_cnstar[nmb]);
+		free(El_cross);
+		freeValEnergy(cross_energy);
+	}
 	//Cross-section Nd and Sm loading in memory structure
 			i = 0;
     long long dat_sizeNd = datOpenFile("cross_Nd150.dat", &file_crs1);
@@ -86,6 +114,15 @@ int main()
 	for(; i < size_nu_sep; i++) Sm_const += Sm_cross[i] * neutron_energy->volume[i];
 	printf(" Sm_const %e\n", Sm_const);
 
+	
+	FILE *input_El;
+	int input_size = datOpenFile("input.dat", &input_El);
+	double *param_El = (double*) malloc(input_size * sizeof(double));
+			i = 0;
+	while( fscanf(input_El, " %lf", &param_El[i]) == 1 && i++ < input_size);
+	printf("%e\n", param_El[0]);
+	fclose(input_El);
+
 	//Namber of neutrons reactions in cube cm3 and change concentrations of isotops
 	double nu_dens = NP_NUMB / V_ZONE;
 	double t_half = 28.4 * 3600;
@@ -96,8 +133,9 @@ int main()
 		double tmp_op =  densityNd * Nd_const  + densitySm * Sm_const;
 		double half_tmp =  exp(-log(2.)*time_rad/t_half);
 		densitySm += nu_dens * qwt * (1 - half_tmp) * densityNd * Nd_const / tmp_op;
-		densitySm -= nu_dens * qwt * densitySm  * Sm_const / tmp_op;
-		densityNd -= nu_dens * qwt;
+		densitySm -= nu_dens * qwt * densitySm * Sm_const / tmp_op;
+		densityNd -= nu_dens * qwt * densityNd * Nd_const / tmp_op;
+		//Xe -=  nu_dens * qwt * half_tmp_2 * Xe * Xcnst / temp_op;
 		if(time_rad == NSEK * 6) printf("Sm %e 1/cm3 time %lld sec %lf\n", densitySm, time_rad, densityNd*Nd_const/tmp_op);
 	}
 	
@@ -107,9 +145,13 @@ int main()
 	//Free all structurs
 	free(Sm_cross);
 	free(Nd_cross);
-	freeValEnergy(neutron_energy);
 	freeValEnergy(crossNd_energy);
 	freeValEnergy(crossSm_energy);
+
+	freeValEnergy(neutron_energy);
+	free(size_elem_ar);
+	free(El_cnstar);
+	//free(param_El);
 
 	return 0;
 }
