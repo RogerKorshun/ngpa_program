@@ -7,7 +7,7 @@
 #define KX (1.01) //Корректирующий множитель сохранения нормы
 #define LGUP (1.5) //Степень роста сетки по энергии
 #define ERN 20 //Проверяющий индекс у структур
-#define NSEK 600 //Квант секунд для функции измененеия концентрации
+#define NSEK 500 //Квант секунд для функции измененеия концентрации
 
 #define PI 3.141593
 #define EV_DJ (1.60218E-19) //Dj
@@ -79,6 +79,9 @@ int main()
 		free(El_cross);
 		freeValDeterm(cross_energy);
 	}
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	//Cross-section Nd and Sm loading in memory structure
 			i = 0;
     long long dat_sizeNd = datOpenFile("cross_Nd150.dat", &file_crs1);
@@ -113,7 +116,7 @@ int main()
 	double Sm_const = 0;
 	for(; i < size_nu_sep; i++) Sm_const += Sm_cross[i] * neutron_energy->volume[i];
 	printf(" Sm_const %e\n", Sm_const);
-
+//////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	//Загрузка начальных концентраций
 	FILE *input_El;
@@ -135,21 +138,33 @@ int main()
 	
 	//Function change for concentration isotop
 	{
+		long long time_rad = 0;
 		long long qwt = NSEK;
 		double nu_dens = NP_NUMB / V_ZONE;
-		for(i = 0; i < 145; i++) {
+		//double *delta_n = (double *) malloc(numb_dat * sizeof(double));
+		//double *delta_t = (double *) malloc(numb_dat * sizeof(double));
+		while(time_rad < TIME_RAD) {
+			time_rad += qwt;
 			double tmp_op = 0;
-			for(int j = 0; j < numb_dat; j++) tmp_op += param_El[j] * El_cnstar[j];
+			for(int j = 0; j < numb_dat; j++) tmp_op += param_El[j] * El_cnstar[j];	
 			double delta_n = 0, delta_t = 0;
 			for(int nmb = 0; nmb < numb_dat; nmb++) {
-				double half_tmp = exp(-log(2.) * NSEK/part_El[nmb]);
+				double half_tmp = 1;
+				if(part_El[nmb] < 9999999) half_tmp = exp(-log(2.) * NSEK/part_El[nmb]);
+				if(nmb == 2) delta_n = 0;
+				if(nmb == 3 || nmb == 4) {
+					delta_n = 0;
+					delta_t = 0;
+				}
 				param_El[nmb] += delta_n + delta_t;
 				param_El[nmb] = (param_El[nmb] - nu_dens * qwt  * param_El[nmb] * El_cnstar[nmb] / tmp_op) * half_tmp;
 				delta_n = nu_dens * qwt  * param_El[nmb] * El_cnstar[nmb] / tmp_op;
 				delta_t = param_El[nmb] * (1 - half_tmp);
-				if(i % 10 == 0 && nmb == 0)
+				if(time_rad == NSEK * 6 && nmb == 2)
 					printf("time %lld n(el) %e dn %e dt %e\n",i*qwt, param_El[nmb], delta_n, delta_t);
 			}
+			//free(delta_n);
+			//free(delta_t);
 		}
 	}
 	//Namber of neutrons reactions in cube cm3 and change concentrations of isotops
@@ -159,15 +174,12 @@ int main()
 	double densitySm = 0, densityNd = 7.1916/149.9173 * NAVG;
 	while(time_rad < TIME_RAD) {
 		time_rad += qwt;
-		double tmp_op =  densityNd * Nd_const  + densitySm * Sm_const;
-		//double tmp_op += param_El[i] * El_cnstar[i];
+		double tmp_op =  densityNd * Nd_const + densitySm * Sm_const;
 		double half_tmp =  exp(-log(2.)*time_rad/t_half);
-		//double half_tmp = exp(-log(2.)*time_rad/part_El[i]);
 		densitySm += nu_dens * qwt * (1 - half_tmp) * densityNd * Nd_const / tmp_op;
 		densitySm -= nu_dens * qwt * densitySm * Sm_const / tmp_op;
 		densityNd -= nu_dens * qwt * densityNd * Nd_const / tmp_op;
-		//param_El[i] -=  nu_dens * qwt * half_tmp * param_El[i] * El_cnstar[i] / temp_op;
-		if(time_rad % 5000 == 0) printf("Nd %e 1/cm3 time %lld sec\n", densityNd, time_rad);
+		//if(time_rad % 5000 == 0) printf("Nd %e 1/cm3 time %lld sec %lf\n", densityNd, time_rad, densityNd*Nd_const/tmp_op);
 		if(time_rad == NSEK * 6) printf("Sm %e 1/cm3 time %lld sec %lf\n", densitySm, time_rad, densityNd*Nd_const/tmp_op);
 	}
 	
@@ -271,8 +283,9 @@ long long fillCross(double *cross_el, long long size, ValDeterm *cross_energy, V
             long long mid = emin_j + (emax_j - emin_j) / 2;
             if (cross_energy->energy[mid] < val_eng) emin_j = mid + 1;
             else emax_j = mid;
-        }
-        cross_el[ind] = (cross_energy->volume[emin_j] + cross_energy->volume[emax_j]) / 2;
+        } emin_j--;
+        double delta_cross = (cross_energy->volume[emax_j] - cross_energy->volume[emin_j]) * (val_eng - cross_energy->energy[emin_j]);
+        cross_el[ind] = cross_energy->volume[emin_j] + delta_cross/(cross_energy->energy[emax_j] - cross_energy->energy[emin_j]);
         if (ind == ERN) printf("cross_el[%lld] %e bn %e eV ", ind, cross_el[ind], val_eng);
     }
     return ind;
