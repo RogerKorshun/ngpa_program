@@ -36,7 +36,7 @@ typedef struct {
 	long long *thlf;
 	short *dn;
 	short *dt;
-	long long numb;
+	int numb;
 } ParElem;
 
 ValDeterm* initValDeterm(long long dat_size);
@@ -46,6 +46,7 @@ void freeParElem(ParElem *data);
 long long calcThermSep(ValDeterm *neutron_energy, double emin, double emax, int t);
 long long datOpenFile(const char *filename, FILE **file);
 long long fillCross(double *cross_el, long long size, ValDeterm *cross_energy, ValDeterm *neutron_energy);
+long long funcEvolutlist(ParElem *list_El, int numb_dat, long long time_rad);
 
 int main()
 {
@@ -96,39 +97,9 @@ int main()
 		freeValDeterm(cross_energy);
 	}
 
-
-	
-	//Function change for concentration isotop
-	{
-		long long time_rad = 0;
-		long long qwt = NSEK;
-		double nu_dens = NP_NUMB / V_ZONE;
-		double *delta_n = (double *) malloc(numb_dat * sizeof(double));
-		double *delta_t = (double *) malloc(numb_dat * sizeof(double));
-
-		while(time_rad < TIME_RAD) {
-			time_rad += qwt;
-			double tmp_op = 0;
-			for(int nmb = 0; nmb < numb_dat; nmb++) tmp_op += list_El->dens[nmb] * list_El->cnst[nmb];
-
-			for(int nmb = 0; nmb < numb_dat; nmb++) {
-				double half_tmp = 1;
-				if(list_El->thlf[nmb] < 9999999) half_tmp = exp(-log(2.) * NSEK/list_El->thlf[nmb]);
-				if(list_El->dn[nmb] < 0) delta_n[nmb] = 0;
-				else delta_n[nmb] = delta_n[list_El->dn[nmb]];
-				if(list_El->dt[nmb] < 0) delta_t[nmb] = 0;
-				else delta_t[nmb] = delta_t[list_El->dt[nmb]];
-				list_El->dens[nmb] += delta_n[nmb] + delta_t[nmb];
-				list_El->dens[nmb] = (list_El->dens[nmb] - nu_dens * qwt  * list_El->dens[nmb] * list_El->cnst[nmb] / tmp_op) * half_tmp;
-				delta_n[nmb] = nu_dens * qwt  * list_El->dens[nmb] * list_El->cnst[nmb] / tmp_op;
-				delta_t[nmb] = list_El->dens[nmb] * (1 - half_tmp);
-				if(time_rad == NSEK * 300) printf("time %lld n(el) %e dn %e dt %e\n", time_rad, list_El->dens[nmb], delta_n[nmb], delta_t[nmb]);
-			}
-
-		}
-		free(delta_n);
-		free(delta_t);
-	}
+	//Activade material some time of radiation
+	long long time_cnt = funcEvolutlist(list_El, numb_dat, TIME_RAD);
+	printf("Time cnt %lld list_El[2] concentration of isotop %e \n", time_cnt, list_El->dens[2]);
 
 	//Free mamory
 	freeValDeterm(neutron_energy);
@@ -264,4 +235,36 @@ long long fillCross(double *cross_el, long long size, ValDeterm *cross_energy, V
     return ind;
 }
 
+//Функция для подсчёта изменения концентраций листа изотопов за время облучения
+long long funcEvolutlist(ParElem *list_El, int numb_dat, long long t_rad) {
+	long long time_rad = 0, cnt = 0;
+	long long qwt = NSEK;
+	double *delta_n = (double *) malloc(numb_dat * sizeof(double));
+	double *delta_t = (double *) malloc(numb_dat * sizeof(double));
+	double nu_dens = NP_NUMB / V_ZONE;
 
+	while(time_rad < t_rad) {
+		cnt++;
+		time_rad += qwt;
+		double tmp_op = 0;
+		for(int nmb = 0; nmb < numb_dat; nmb++) tmp_op += list_El->dens[nmb] * list_El->cnst[nmb];
+
+		for(int nmb = 0; nmb < numb_dat; nmb++) {
+			double half_tmp = 1;
+			if(list_El->thlf[nmb] < 9999999) half_tmp = exp(-log(2.) * qwt/list_El->thlf[nmb]);
+			if(list_El->dn[nmb] < 0) delta_n[nmb] = 0;
+			else delta_n[nmb] = delta_n[list_El->dn[nmb]];
+			if(list_El->dt[nmb] < 0) delta_t[nmb] = 0;
+			else delta_t[nmb] = delta_t[list_El->dt[nmb]];
+			list_El->dens[nmb] += delta_n[nmb] + delta_t[nmb];
+			delta_n[nmb] = nu_dens * qwt  * list_El->dens[nmb] * list_El->cnst[nmb] / tmp_op;
+			list_El->dens[nmb] = (list_El->dens[nmb] - delta_n[nmb]) * half_tmp;
+			delta_t[nmb] = list_El->dens[nmb] * (1 - half_tmp);
+			if(time_rad == NSEK * ERN) printf("time %lld n(el) %e dn %e dt %e\n", time_rad, list_El->dens[nmb], delta_n[nmb], delta_t[nmb]);
+		}
+	}
+	free(delta_n);
+	free(delta_t);
+
+	return cnt;
+}
