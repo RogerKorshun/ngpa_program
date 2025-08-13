@@ -1,6 +1,7 @@
 {
     "files.associations": {
         "ngpaMine.C": "cpp",
-        "cmath": "cpp"
+        "cmath": "cpp",
+        "ngpa.C": "cpp"
     }
 }
