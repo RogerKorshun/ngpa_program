@@ -7,8 +7,9 @@
 #define KX (1.01) //Корректирующий множитель сохранения нормы
 #define LGUP (1.5) //Степень роста сетки по энергии
 #define ERN 20 //Проверяющий индекс у структур
-#define NSEK 500 //Квант секунд для функции изменения концентрации
+#define NSEK 100 //Квант секунд для функции изменения концентрации
 #define NSTR 200 //Number of chars for string load
+#define NOUT 100 //Число шагов по времени
 
 #define PI 3.141593
 #define EV_DJ (1.60218E-19) //Dj
@@ -20,7 +21,7 @@
 
 #define TIME_RAD (48*3600) //time radiation example
 #define P_REACT (1.E+7) //Wt
-#define T_ZONE 300 //K
+#define T_ZONE (300.) //K
 #define V_ZONE (20000.) //cm3
 #define NP_NUMB (CONST_N * P_REACT / E_NUCL / EV_DJ) //nuetrons/second
 
@@ -46,7 +47,7 @@ void freeParElem(ParElem *data);
 long long calcThermSep(ValDeterm *neutron_energy, double emin, double emax, int t);
 long long datOpenFile(const char *filename, FILE **file);
 long long fillCross(double *cross_el, long long size, ValDeterm *cross_energy, ValDeterm *neutron_energy);
-long long funcEvolutlist(ParElem *list_El, int numb_dat, long long time_rad);
+long long funcEvolutlist(ParElem *list_El, long long time_rad);
 
 int main()
 {
@@ -60,6 +61,7 @@ int main()
         size_t len = strlen(string_dat[i]);
         if (len > 0 && string_dat[i][len - 1] == '\n') string_dat[i++][len - 1] = '\0';
     }
+	fclose(list_file);
 
 	//Memory alloceted for neutron separation and calculate its 
 	ValDeterm *neutron_energy = initValDeterm(NW);
@@ -72,7 +74,7 @@ int main()
 
 	ParElem *list_El = initParElem(numb_dat);
 
-	for(int nmb = 0; nmb < numb_dat; nmb++) {
+	for(int nmb = 0; nmb < list_El->numb; nmb++) {
 		FILE *file_crs;
 		char file_open[NSTR] = {0};
 		sscanf(string_dat[nmb], "%99s\t%lf\t%lld\t%hd\t%hd", file_open, &list_El->dens[nmb], &list_El->thlf[nmb], &list_El->dn[nmb], &list_El->dt[nmb]);
@@ -97,9 +99,25 @@ int main()
 		freeValDeterm(cross_energy);
 	}
 
+	//Open output.dat for load value of concentration
+	FILE* file_out;
+	file_out = fopen("output.dat", "w");
+    if (file_out == NULL) {
+        perror("Ошибка открытия output.dat файла");
+        return -1;
+    }
+
 	//Activade material some time of radiation
-	long long time_cnt = funcEvolutlist(list_El, numb_dat, TIME_RAD);
-	printf("Time cnt %lld list_El[2] concentration of isotop %e \n", time_cnt, list_El->dens[2]);
+			i = 0;
+	while(i < TIME_RAD) {
+		i += NSEK * funcEvolutlist(list_El, NSEK*NOUT);
+		fprintf(file_out, "%lld", i);
+    	for(int i = 0; i < numb_dat; ++i) fprintf(file_out, "\t%e", list_El->dens[i]);
+    	fprintf(file_out, "\n");
+	}
+
+	printf("Time %lld list_El[2] concentration of isotop %e \n", i, list_El->dens[2]);
+	fclose(file_out);
 
 	//Free mamory
 	freeValDeterm(neutron_energy);
@@ -180,7 +198,7 @@ void freeParElem(ParElem *data) {
 long long datOpenFile(const char *filename, FILE **file) {
     *file = fopen(filename, "r");
     if (*file == NULL) {
-        perror("Unable to open file!");
+        perror("Ошибка открытия -----.dat файла");
         return -1;
     }
     
@@ -236,20 +254,20 @@ long long fillCross(double *cross_el, long long size, ValDeterm *cross_energy, V
 }
 
 //Функция для подсчёта изменения концентраций листа изотопов за время облучения
-long long funcEvolutlist(ParElem *list_El, int numb_dat, long long t_rad) {
+long long funcEvolutlist(ParElem *list_El, long long t_rad) {
 	long long time_rad = 0, cnt = 0;
 	long long qwt = NSEK;
-	double *delta_n = (double *) malloc(numb_dat * sizeof(double));
-	double *delta_t = (double *) malloc(numb_dat * sizeof(double));
+	double *delta_n = (double *) malloc(list_El->numb * sizeof(double));
+	double *delta_t = (double *) malloc(list_El->numb * sizeof(double));
 	double nu_dens = NP_NUMB / V_ZONE;
 
 	while(time_rad < t_rad) {
 		cnt++;
 		time_rad += qwt;
 		double tmp_op = 0;
-		for(int nmb = 0; nmb < numb_dat; nmb++) tmp_op += list_El->dens[nmb] * list_El->cnst[nmb];
+		for(int nmb = 0; nmb < list_El->numb; nmb++) tmp_op += list_El->dens[nmb] * list_El->cnst[nmb];
 
-		for(int nmb = 0; nmb < numb_dat; nmb++) {
+		for(int nmb = 0; nmb < list_El->numb; nmb++) {
 			double half_tmp = 1;
 			if(list_El->thlf[nmb] < 9999999) half_tmp = exp(-log(2.) * qwt/list_El->thlf[nmb]);
 			if(list_El->dn[nmb] < 0) delta_n[nmb] = 0;
@@ -260,7 +278,7 @@ long long funcEvolutlist(ParElem *list_El, int numb_dat, long long t_rad) {
 			delta_n[nmb] = nu_dens * qwt  * list_El->dens[nmb] * list_El->cnst[nmb] / tmp_op;
 			list_El->dens[nmb] = (list_El->dens[nmb] - delta_n[nmb]) * half_tmp;
 			delta_t[nmb] = list_El->dens[nmb] * (1 - half_tmp);
-			if(time_rad == NSEK * ERN) printf("time %lld n(el) %e dn %e dt %e\n", time_rad, list_El->dens[nmb], delta_n[nmb], delta_t[nmb]);
+			if(time_rad == NSEK * ERN && nmb == 2) printf("time %lld n(el) %e dn %e dt %e\n", time_rad, list_El->dens[nmb], delta_n[nmb], delta_t[nmb]);
 		}
 	}
 	free(delta_n);

@@ -1,0 +1,6 @@
+{
+    "files.associations": {
+        "ngpaMine.C": "cpp",
+        "cmath": "cpp"
+    }
+}
